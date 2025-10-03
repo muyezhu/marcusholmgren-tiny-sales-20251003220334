@@ -294,6 +294,53 @@ async def test_cancel_order_shipped_allowed_no_reason(admin_client: TestClient):
     cancelled_event = next((e for e in updated_order_db.events if e.event_type == "order_cancelled"), None)
     assert cancelled_event is None # No cancellation event should be created
 
+async def test_list_orders_with_status_filter(admin_client: TestClient):
+    """Tests filtering orders by one or more statuses."""
+    inventory_item = await setup_test_inventory_item()
+
+    # Create one order of each status we want to test
+    order_placed = await create_order_for_test(admin_client, inventory_item.public_id, "Filter Test Placed")
+    
+    order_shipped = await create_order_for_test(admin_client, inventory_item.public_id, "Filter Test Shipped")
+    admin_client.patch(f"/api/v1/orders/{order_shipped.public_id}/ship")
+    
+    order_cancelled = await create_order_for_test(admin_client, inventory_item.public_id, "Filter Test Cancelled")
+    admin_client.patch(f"/api/v1/orders/{order_cancelled.public_id}/cancel")
+
+    # Test 1: Filter by a single status 'shipped'
+    response = admin_client.get("/api/v1/orders/", params={"status": "shipped"})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) >= 1
+    # Check if our specific order is present and that all returned orders have the correct status
+    found_order = False
+    for order in data:
+        assert order['status'] == 'shipped'
+        if order['public_id'] == order_shipped.public_id:
+            found_order = True
+    assert found_order, "The specific shipped order was not found in the filtered list."
+
+    # Test 2: Filter by multiple statuses 'placed' and 'cancelled'
+    response = admin_client.get("/api/v1/orders/", params={"status": ["placed", "cancelled"]})
+    assert response.status_code == 200
+    data = response.json()
+    assert len(data) >= 2
+    
+    returned_statuses = {order['status'] for order in data}
+    # This check is more robust against other tests' data
+    assert "placed" in returned_statuses
+    assert "cancelled" in returned_statuses
+    
+    returned_public_ids = {order['public_id'] for order in data}
+    assert order_placed.public_id in returned_public_ids
+    assert order_cancelled.public_id in returned_public_ids
+    assert order_shipped.public_id not in returned_public_ids # Ensure shipped is not included
+
+    # Test 3: Filter by a status that has no orders
+    response = admin_client.get("/api/v1/orders/", params={"status": "delivered"})
+    assert response.status_code == 200
+    assert response.json() == []
+
 # To run these tests:
 # Ensure pytest, pytest-asyncio, and httpx are installed.
 # From the project root (parent of 'backend'), run:
