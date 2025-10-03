@@ -94,3 +94,25 @@ class OrderPublicSchema(OrderBase):
 
     class Config:
         from_attributes = True
+
+
+# --- Management Schemas ---
+
+class OrderStatusUpdateSchema(BaseModel):
+    """Schema for updating order status (e.g., shipping updates)"""
+    status: str = Field(..., description="New status for the order (e.g., 'shipped', 'delivered', 'processing')")
+    tracking_number: Optional[str] = Field(None, description="Tracking number for shipped orders")
+    carrier: Optional[str] = Field(None, description="Shipping carrier name")
+    notes: Optional[str] = Field(None, description="Additional notes about the status update")
+
+class OrderCancellationSchema(BaseModel):
+    """Schema for canceling an order"""
+    reason: str = Field(..., min_length=1, description="Reason for cancellation")
+    refund_amount: Optional[float] = Field(None, ge=0, description="Refund amount if applicable")
+    cancelled_by: Optional[str] = Field(None, description="Who initiated the cancellation (e.g., 'customer', 'admin')")
+
+class OrderManagementResponseSchema(BaseModel):
+    """Response schema for order management operations"""
+    success: bool = Field(..., description="Whether the operation was successful")
+    message: str = Field(..., description="Descriptive message about the operation")
+    order: Optional[OrderPublicSchema] = Field(None, description="Updated order details")
