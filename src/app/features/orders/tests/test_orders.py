@@ -294,6 +294,164 @@ async def test_cancel_order_shipped_allowed_no_reason(admin_client: TestClient):
     cancelled_event = next((e for e in updated_order_db.events if e.event_type == "order_cancelled"), None)
     assert cancelled_event is None # No cancellation event should be created
 
+# --- Tests for GET /orders (list_orders) ---
+
+async def test_list_orders_no_filter(client: TestClient):
+    """Test listing orders without any status filter"""
+    inventory_item = await setup_test_inventory_item()
+    
+    # Create multiple orders with different statuses
+    order1 = await create_order_for_test(client, inventory_item.public_id, "List Test User 1")
+    order2 = await create_order_for_test(client, inventory_item.public_id, "List Test User 2")
+    
+    token = await get_auth_token(client)
+    response = client.get("/api/v1/orders/", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should get both orders
+    assert len(data) >= 2
+    order_ids = [order["public_id"] for order in data]
+    assert order1.public_id in order_ids
+    assert order2.public_id in order_ids
+
+async def test_list_orders_single_status_filter(client: TestClient):
+    """Test listing orders with a single status filter"""
+    inventory_item = await setup_test_inventory_item()
+    
+    # Create orders with different statuses
+    order1 = await create_order_for_test(client, inventory_item.public_id, "Status Filter Test 1")
+    order2 = await create_order_for_test(client, inventory_item.public_id, "Status Filter Test 2")
+    
+    # Ship one order using admin client
+    from app.main import app
+    from fastapi.testclient import TestClient as SyncTestClient
+    admin_client = SyncTestClient(app)
+    admin_token = await get_auth_token(admin_client, username="admin", password="adminpassword123", email="admin@example.com")
+    admin_client.headers = {"Authorization": f"Bearer {admin_token}"}
+    
+    ship_response = admin_client.patch(f"/api/v1/orders/{order1.public_id}/ship")
+    assert ship_response.status_code == 200
+    
+    # Now test filtering
+    token = await get_auth_token(client)
+    
+    # Filter for placed orders only
+    response = client.get("/api/v1/orders/?status=placed", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should only get order2 (which is still placed)
+    order_ids = [order["public_id"] for order in data]
+    assert order2.public_id in order_ids
+    assert order1.public_id not in order_ids
+    
+    # Filter for shipped orders only
+    response = client.get("/api/v1/orders/?status=shipped", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should only get order1 (which is shipped)
+    order_ids = [order["public_id"] for order in data]
+    assert order1.public_id in order_ids
+    assert order2.public_id not in order_ids
+
+async def test_list_orders_multiple_status_filter(admin_client: TestClient):
+    """Test listing orders with multiple status filters"""
+    inventory_item = await setup_test_inventory_item()
+    
+    # Create multiple orders
+    order1 = await create_order_for_test(admin_client, inventory_item.public_id, "Multi Status Test 1")
+    order2 = await create_order_for_test(admin_client, inventory_item.public_id, "Multi Status Test 2")
+    order3 = await create_order_for_test(admin_client, inventory_item.public_id, "Multi Status Test 3")
+    
+    # Ship order1
+    ship_response = admin_client.patch(f"/api/v1/orders/{order1.public_id}/ship")
+    assert ship_response.status_code == 200
+    
+    # Cancel order2
+    cancel_response = admin_client.patch(f"/api/v1/orders/{order2.public_id}/cancel")
+    assert cancel_response.status_code == 200
+    
+    # order3 remains placed
+    
+    # Test filtering for shipped and cancelled orders
+    response = admin_client.get("/api/v1/orders/?status=shipped&status=cancelled")
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should get order1 (shipped) and order2 (cancelled), but not order3 (placed)
+    order_ids = [order["public_id"] for order in data]
+    assert len(order_ids) >= 2
+    assert order1.public_id in order_ids
+    assert order2.public_id in order_ids
+    assert order3.public_id not in order_ids
+
+async def test_list_orders_empty_status_filter(client: TestClient):
+    """Test listing orders with a status that doesn't match any orders"""
+    inventory_item = await setup_test_inventory_item()
+    order = await create_order_for_test(client, inventory_item.public_id, "Empty Filter Test")
+    
+    token = await get_auth_token(client)
+    
+    # Filter for a status that doesn't exist
+    response = client.get("/api/v1/orders/?status=delivered", headers={"Authorization": f"Bearer {token}"})
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should get empty list
+    assert len(data) == 0
+
+async def test_list_orders_with_pagination_and_status_filter(admin_client: TestClient):
+    """Test that pagination works correctly with status filtering"""
+    inventory_item = await setup_test_inventory_item()
+    
+    # Create multiple orders
+    orders = []
+    for i in range(5):
+        order = await create_order_for_test(admin_client, inventory_item.public_id, f"Pagination Test {i}")
+        orders.append(order)
+    
+    # Ship the first 3 orders
+    for i in range(3):
+        ship_response = admin_client.patch(f"/api/v1/orders/{orders[i].public_id}/ship")
+        assert ship_response.status_code == 200
+    
+    # Test pagination with status filter
+    response = admin_client.get("/api/v1/orders/?status=shipped&page=1&size=2")
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should get 2 shipped orders
+    assert len(data) == 2
+    
+    # Get second page
+    response = admin_client.get("/api/v1/orders/?status=shipped&page=2&size=2")
+    assert response.status_code == 200
+    data = response.json()
+    
+    # Should get 1 shipped order (the third one)
+    assert len(data) == 1
+
+async def test_list_orders_admin_sees_all_with_filter(admin_client: TestClient, client: TestClient):
+    """Test that admin can see all orders with status filter, not just their own"""
+    inventory_item = await setup_test_inventory_item()
+    
+    # Create order as regular user
+    user_order = await create_order_for_test(client, inventory_item.public_id, "User Order")
+    
+    # Create order as admin (using admin_client)
+    admin_order = await create_order_for_test(admin_client, inventory_item.public_id, "Admin Order")
+    
+    # Admin should see both orders when filtering
+    response = admin_client.get("/api/v1/orders/?status=placed")
+    assert response.status_code == 200
+    data = response.json()
+    
+    order_ids = [order["public_id"] for order in data]
+    assert user_order.public_id in order_ids
+    assert admin_order.public_id in order_ids
+
 # To run these tests:
 # Ensure pytest, pytest-asyncio, and httpx are installed.
 # From the project root (parent of 'backend'), run:
