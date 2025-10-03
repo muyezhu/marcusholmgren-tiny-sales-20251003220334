@@ -94,3 +94,19 @@ class OrderPublicSchema(OrderBase):
 
     class Config:
         from_attributes = True
+
+
+class OrderShippingUpdateSchema(BaseModel):
+    tracking_number: str = Field(..., min_length=1, description="Tracking number supplied by the carrier")
+    carrier: Optional[str] = Field(None, description="Optional carrier name handling the shipment")
+    shipped_at: Optional[datetime.datetime] = Field(
+        None, description="Timestamp when the order was handed over to the carrier"
+    )
+
+
+class OrderCancelRequest(BaseModel):
+    reason: Optional[str] = Field(
+        None,
+        description="Optional explanation for why the order was cancelled",
+        max_length=500,
+    )

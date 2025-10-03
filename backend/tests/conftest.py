@@ -1,8 +1,11 @@
+import os
+
 import pytest
 from fastapi import FastAPI
-from starlette.testclient import TestClient
+from httpx import ASGITransport, AsyncClient
+from tortoise import Tortoise
+from tortoise.exceptions import ConfigurationError
 from tortoise.contrib.fastapi import register_tortoise
-import os
 
 # Import your FastAPI app instance from main.py
 # Adjust the import path if your app instance is named differently or located elsewhere
@@ -62,26 +65,28 @@ async def app_for_testing() -> FastAPI:
     register_tortoise(
         actual_app, # Use the imported app
         config=test_specific_orm_config,
-        generate_schemas=True, # Generate schemas in the test DB
+        generate_schemas=False, # We'll explicitly create schemas below
         add_exception_handlers=True, # Add Tortoise ORM specific exception handlers
     )
-    # The original register_tortoise in main.py might run with the dev DB.
-    # This call reconfigures it for the test client.
-    # This setup is a bit tricky; ensuring DB isolation is key.
-    # A better way is to have the main app's Tortoise init be more flexible
-    # or delay it until after test setup can override settings.
 
-    # For now, we assume this re-registration works for the test session.
-    # Yielding the app is common for pytest-asyncio with FastAPI
+    try:
+        await Tortoise.close_connections()
+    except ConfigurationError:
+        pass
+    await Tortoise.init(config=test_specific_orm_config)
+    await Tortoise.generate_schemas()
+
     yield actual_app
+
+    await Tortoise.close_connections()
 
     # Teardown:
     # Tortoise connections are usually managed by register_tortoise context manager
     # or explicitly closed. For in-memory DB, it's often dropped when connection closes.
 
 
-@pytest.fixture(scope="function") # function scope for client to get clean state per test
+@pytest.fixture(scope="function")  # function scope for client to get clean state per test
 async def client(app_for_testing: FastAPI):
-    # This client will use the app with the test DB config
-    async with TestClient(app_for_testing) as tc:
-        yield tc
+    transport = ASGITransport(app=app_for_testing)
+    async with AsyncClient(transport=transport, base_url="http://testserver") as http_client:
+        yield http_client

@@ -48,7 +48,6 @@ async def create_inventory_item(item_in: InventoryItemCreate):
     logger.info("Creating item: %s", item_in)
     try:
         inventory_item = await InventoryItem.create(**item_in.model_dump())
-        inventory_item.save()
         # Use from_orm or model_validate if from_tortoise_orm is not available/preferred
         # For Tortoise, from_tortoise_orm is idiomatic
         return to_inventory_response(inventory_item)

@@ -1,11 +1,13 @@
 import logging
-from fastapi import APIRouter, HTTPException, Depends
-from tortoise.transactions import in_transaction
-from tortoise.exceptions import DoesNotExist # Add this import
 from typing import List
 
-from backend.models import Order, OrderItem, OrderEvent, InventoryItem, generate_ksuid
-from backend.schemas import OrderCreateSchema, OrderPublicSchema, OrderItemCreateSchema, OrderItemPublicSchema, OrderEventPublicSchema
+from fastapi import APIRouter, HTTPException
+from tortoise.exceptions import DoesNotExist  # Add this import
+from tortoise.transactions import in_transaction
+
+from backend.models import InventoryItem, Order, OrderEvent, OrderItem, generate_ksuid
+from backend.routers.order_utils import to_full_order
+from backend.schemas import OrderCreateSchema, OrderPublicSchema
 
 logger = logging.getLogger(__name__)
 
@@ -13,21 +15,6 @@ router = APIRouter(
     prefix="/orders",
     tags=["Orders"],
 )
-
-async def to_full_order(order: Order) -> OrderPublicSchema:
-    return OrderPublicSchema(
-        contact_name=order.contact_name,
-        contact_email=order.contact_email,
-        delivery_address=order.delivery_address,
-        public_id=order.public_id,
-        order_id=order.order_id,
-        status=order.status,
-        items=[OrderItemPublicSchema(product_public_id=f"{(await i.item.first()).public_id}", quantity=i.quantity, public_id=i.public_id, price_at_purchase=i.price_at_purchase) for i in order.items],
-        events=[OrderEventPublicSchema(public_id=e.public_id, event_type=e.event_type, data=e.data, occurred_at=e.occurred_at) for e in order.events],
-        created_at=order.created_at,
-        updated_at=order.updated_at,
-    )
-
 @router.post("/", response_model=OrderPublicSchema, status_code=201)
 async def create_order(order_data: OrderCreateSchema):
     # Schema already validates items is not empty via min_length=1 in OrderCreateSchema
