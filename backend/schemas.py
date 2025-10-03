@@ -94,3 +94,11 @@ class OrderPublicSchema(OrderBase):
 
     class Config:
         from_attributes = True
+
+# --- Management Schemas ---
+
+class OrderUpdateShippingInfoSchema(BaseModel):
+    tracking_number: str = Field(..., description="The tracking number for the shipment.")
+
+class OrderCancelSchema(BaseModel):
+    reason: str = Field(..., description="The reason for cancelling the order.")

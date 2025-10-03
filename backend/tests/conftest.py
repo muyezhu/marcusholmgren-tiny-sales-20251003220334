@@ -1,6 +1,6 @@
 import pytest
 from fastapi import FastAPI
-from starlette.testclient import TestClient
+from fastapi.testclient import TestClient
 from tortoise.contrib.fastapi import register_tortoise
 import os
 
@@ -80,8 +80,8 @@ async def app_for_testing() -> FastAPI:
     # or explicitly closed. For in-memory DB, it's often dropped when connection closes.
 
 
-@pytest.fixture(scope="function") # function scope for client to get clean state per test
-async def client(app_for_testing: FastAPI):
+@pytest.fixture(scope="function")
+def client(app_for_testing: FastAPI):
     # This client will use the app with the test DB config
-    async with TestClient(app_for_testing) as tc:
+    with TestClient(app_for_testing) as tc:
         yield tc

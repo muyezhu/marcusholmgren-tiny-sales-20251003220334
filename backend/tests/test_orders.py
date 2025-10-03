@@ -31,7 +31,7 @@ async def test_create_order_success(client: TestClient):
             }
         ]
     }
-    response = await client.post("/api/v1/orders/", json=order_payload)
+    response = client.post("/api/v1/orders/", json=order_payload)
     assert response.status_code == 201
     data = response.json()
 
@@ -60,7 +60,7 @@ async def test_create_order_no_items(client: TestClient):
         "delivery_address": "456 NoItem Rd",
         "items": [] # Empty items list
     }
-    response = await client.post("/api/v1/orders/", json=order_payload)
+    response = client.post("/api/v1/orders/", json=order_payload)
     assert response.status_code == 422 # FastAPI's validation error for Pydantic min_length
 
 async def test_get_order_success(client: TestClient):
@@ -72,13 +72,13 @@ async def test_get_order_success(client: TestClient):
         "delivery_address": "789 Get St",
         "items": [{"product_public_id": inventory_item.public_id, "quantity": 1, "price_at_purchase": 20.00}]
     }
-    create_response = await client.post("/api/v1/orders/", json=order_payload)
+    create_response = client.post("/api/v1/orders/", json=order_payload)
     assert create_response.status_code == 201
     created_order_data = create_response.json()
     order_public_id = created_order_data["public_id"]
 
     # 2. Retrieve the order
-    get_response = await client.get(f"/api/v1/orders/{order_public_id}")
+    get_response = client.get(f"/api/v1/orders/{order_public_id}")
     assert get_response.status_code == 200
     retrieved_order_data = get_response.json()
 
@@ -90,7 +90,7 @@ async def test_get_order_success(client: TestClient):
 
 async def test_get_order_not_found(client: TestClient):
     non_existent_ksuid = "000000000000000000000000000" # A valid KSUID format but likely non-existent
-    response = await client.get(f"/api/v1/orders/{non_existent_ksuid}")
+    response = client.get(f"/api/v1/orders/{non_existent_ksuid}")
     assert response.status_code == 404
 
 # To run these tests:
