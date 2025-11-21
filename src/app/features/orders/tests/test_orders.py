@@ -3,6 +3,8 @@ from fastapi.testclient import TestClient
 
 # Assuming models and schemas might be needed for direct assertions or setup
 from app.features.orders.models import Order, OrderItem, OrderEvent
+from app.features.auth.models import User
+from app.features.auth.security import get_password_hash
 from app.features.inventory.models import InventoryItem
 from app.common.models import generate_ksuid
 from app.features.orders.schemas import OrderPublicSchema # Assuming this exists or will be created
@@ -293,6 +295,78 @@ async def test_cancel_order_shipped_allowed_no_reason(admin_client: TestClient):
     assert updated_order_db.status == "shipped" # Order should remain shipped
     cancelled_event = next((e for e in updated_order_db.events if e.event_type == "order_cancelled"), None)
     assert cancelled_event is None # No cancellation event should be created
+
+async def test_list_orders_admin_filters_multiple_statuses(admin_client: TestClient):
+    inventory_item = await setup_test_inventory_item()
+
+    order_placed = await create_order_for_test(admin_client, inventory_item.public_id, "Filter Placed")
+
+    order_shipped = await create_order_for_test(admin_client, inventory_item.public_id, "Filter Shipped")
+    ship_response = admin_client.patch(f"/api/v1/orders/{order_shipped.public_id}/ship")
+    assert ship_response.status_code == 200
+
+    order_cancelled = await create_order_for_test(admin_client, inventory_item.public_id, "Filter Cancelled")
+    cancel_response = admin_client.patch(f"/api/v1/orders/{order_cancelled.public_id}/cancel")
+    assert cancel_response.status_code == 200
+
+    response = admin_client.get(
+        "/api/v1/orders/",
+        params=[("status", "shipped"), ("status", "cancelled"), ("status", "shipped")],
+    )
+    assert response.status_code == 200
+    data = response.json()
+
+    for order in data:
+        assert order["status"] in {"shipped", "cancelled"}
+
+    returned_ids = {order["public_id"] for order in data}
+    assert order_shipped.public_id in returned_ids
+    assert order_cancelled.public_id in returned_ids
+    assert order_placed.public_id not in returned_ids
+
+
+async def test_list_orders_customer_scope_with_status_filter(client: TestClient):
+    inventory_item = await setup_test_inventory_item()
+    own_order = await create_order_for_test(client, inventory_item.public_id, "Customer Filter Owned")
+
+    other_user = await User.create(
+        username="filter-other",
+        email="filter-other@example.com",
+        role="customer",
+        hashed_password=get_password_hash("filter-password"),
+    )
+    other_order = await Order.create(
+        order_id=await Order.generate_next_order_id(),
+        public_id=generate_ksuid(),
+        contact_name="Other Customer",
+        contact_email="other@example.com",
+        delivery_address="Other Street",
+        status="placed",
+        user=other_user,
+    )
+
+    try:
+        token = await get_auth_token(client)
+        response = client.get(
+            "/api/v1/orders/",
+            params={"status": "placed"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert response.status_code == 200
+        data = response.json()
+
+        assert all(order["status"] == "placed" for order in data)
+        public_ids = {order["public_id"] for order in data}
+        assert own_order.public_id in public_ids
+        assert other_order.public_id not in public_ids
+    finally:
+        await other_order.delete()
+        await other_user.delete()
+
+
+async def test_list_orders_rejects_unknown_status(admin_client: TestClient):
+    response = admin_client.get("/api/v1/orders/", params={"status": "not_a_status"})
+    assert response.status_code == 422
 
 # To run these tests:
 # Ensure pytest, pytest-asyncio, and httpx are installed.

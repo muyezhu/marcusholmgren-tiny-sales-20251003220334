@@ -13,7 +13,7 @@ from ..auth.models import User as AuthUser # User model for auth
 from .schemas import (
     OrderCreateSchema, OrderPublicSchema,
     OrderItemPublicSchema, OrderEventPublicSchema, # Removed OrderItemCreateSchema as it's input only
-    OrderShipRequestSchema, OrderCancelRequestSchema
+    OrderShipRequestSchema, OrderCancelRequestSchema, OrderStatusFilter
 )
 from ..auth.schemas import UserResponse # For embedding in OrderPublicSchema
 
@@ -107,12 +107,21 @@ async def create_order(
 @router.get("/", response_model=List[OrderPublicSchema])
 async def list_orders(
     current_user: Annotated[AuthUser, Depends(get_current_active_user)],
-    page: int = Query(1, ge=1), size: int = Query(10, ge=1, le=100)
+    page: int = Query(1, ge=1),
+    size: int = Query(10, ge=1, le=100),
+    status: Optional[List[OrderStatusFilter]] = Query(
+        None,
+        alias="status",
+        description="Filter orders by status. Repeat the parameter for multiple values.",
+    ),
 ):
     offset = (page - 1) * size
     query = Order.all().prefetch_related("user", "items__item", "events").order_by("-created_at")
     if current_user.role != "admin":
         query = query.filter(user_id=current_user.id)
+    if status:
+        unique_statuses = list(dict.fromkeys(status))
+        query = query.filter(status__in=[value.value for value in unique_statuses])
     orders = await query.offset(offset).limit(size)
     return [await _to_order_public_schema(order) for order in orders]
 

@@ -1,3 +1,4 @@
+from enum import Enum
 from pydantic import BaseModel, ConfigDict, Field, EmailStr
 from typing import List, Optional, Any
 import datetime
@@ -57,6 +58,13 @@ class OrderPublicSchema(OrderBase):
     updated_at: datetime.datetime
 
     model_config = ConfigDict(from_attributes=True, protected_namespaces=())
+
+
+class OrderStatusFilter(str, Enum):
+    pending_payment = "pending_payment"
+    placed = "placed"
+    shipped = "shipped"
+    cancelled = "cancelled"
 
 # If forward refs were an issue (UserResponse defined after OrderPublicSchema), rebuild would be needed.
 # OrderPublicSchema.model_rebuild()
