@@ -1,12 +1,9 @@
 import pytest
-from fastapi.testclient import TestClient
-from backend.main import app # Or import client fixture from conftest
+from httpx import AsyncClient
 
-# Assuming models and schemas might be needed for direct assertions or setup
-from backend.models import Order, OrderItem, OrderEvent, InventoryItem
-from backend.schemas import OrderPublicSchema, OrderItemPublicSchema
+from backend.models import InventoryItem
+import datetime
 
-# Use anyio_backend fixture from conftest if not already picked up
 pytestmark = pytest.mark.anyio
 
 
@@ -15,7 +12,7 @@ async def setup_test_inventory_item(db_conn=None):
     item = await InventoryItem.create(name="Test Product 1", quantity=100)
     return item
 
-async def test_create_order_success(client: TestClient):
+async def test_create_order_success(client: AsyncClient):
     # Setup: Ensure an inventory item exists
     inventory_item = await setup_test_inventory_item()
 
@@ -49,11 +46,10 @@ async def test_create_order_success(client: TestClient):
 
     # Verify internal order ID format (simple check for year prefix)
     # This might need adjustment based on how robust the year check should be
-    from datetime import datetime
-    current_year = str(datetime.now().year)
+    current_year = str(datetime.datetime.now().year)
     assert data["order_id"].startswith(current_year)
 
-async def test_create_order_no_items(client: TestClient):
+async def test_create_order_no_items(client: AsyncClient):
     order_payload = {
         "contact_name": "Test User No Items",
         "contact_email": "testnoitems@example.com",
@@ -63,7 +59,7 @@ async def test_create_order_no_items(client: TestClient):
     response = await client.post("/api/v1/orders/", json=order_payload)
     assert response.status_code == 422 # FastAPI's validation error for Pydantic min_length
 
-async def test_get_order_success(client: TestClient):
+async def test_get_order_success(client: AsyncClient):
     # 1. Create an order first
     inventory_item = await setup_test_inventory_item()
     order_payload = {
@@ -88,12 +84,7 @@ async def test_get_order_success(client: TestClient):
     assert retrieved_order_data["items"][0]["product_public_id"] == inventory_item.public_id
     assert len(retrieved_order_data["events"]) > 0 # Should have at least 'order_placed'
 
-async def test_get_order_not_found(client: TestClient):
+async def test_get_order_not_found(client: AsyncClient):
     non_existent_ksuid = "000000000000000000000000000" # A valid KSUID format but likely non-existent
     response = await client.get(f"/api/v1/orders/{non_existent_ksuid}")
     assert response.status_code == 404
-
-# To run these tests:
-# Ensure pytest and pytest-asyncio are installed.
-# From the project root (parent of 'backend'), run:
-# PYTHONPATH=. pytest backend/tests
